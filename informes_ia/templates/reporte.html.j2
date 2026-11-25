@@ -155,6 +155,8 @@
     <h3>Software</h3>
     <table class="det">
         <tr><td>Canales Mirth con problema</td><td>{{ c.canales_mirth_con_problema }}</td></tr>
+        {% if c.mensajes_integraciones %}<tr><td>Mensajes de integraciones (Mirth, suma de canales)</td><td>{{ "{:,}".format(c.mensajes_integraciones).replace(",", ".") }}{% if c.errores_integraciones %} ({{ c.errores_integraciones }} con error){% endif %}</td></tr>{% endif %}
+        {% if c.resultados_portal is not none %}<tr><td>Resultados publicados en el portal paciente (aprox.)</td><td>{{ "{:,}".format(c.resultados_portal).replace(",", ".") }}</td></tr>{% endif %}
         <tr><td>Bases sin backup reciente</td><td>{{ c.bases_sin_backup_reciente }}</td></tr>
         <tr><td>Certificados SSL con alerta</td><td>{{ c.certificados_ssl_con_alerta }}</td></tr>
     </table>

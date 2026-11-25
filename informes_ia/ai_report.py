@@ -315,6 +315,9 @@ def completar_con_cifras(
         "eventos_por_tipo": _contar_por_tipo(eventos),
         "disponibilidad_vms_pct": infra.get("disponibilidad_vms_pct") or {},
         "canales_mirth_con_problema": len((software.get("canales_mirth") or {}).get("con_problema") or []),
+        "mensajes_integraciones": (software.get("canales_mirth") or {}).get("mensajes_en_periodo") or None,
+        "errores_integraciones": (software.get("canales_mirth") or {}).get("errores_en_periodo"),
+        "resultados_portal": (software.get("portal_entregas") or {}).get("publicados_en_periodo"),
         "bases_sin_backup_reciente": len((software.get("backups_sql") or {}).get("con_alerta") or []),
         "certificados_ssl_con_alerta": len((software.get("certificados_ssl") or {}).get("con_alerta") or []),
     }

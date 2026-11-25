@@ -127,7 +127,9 @@ DICCIONARIO_INTERNO = """
   caída real o el agente sin enviar: no lo afirmes sin otro dato que lo confirme.
 - disponibilidad_vms_pct: % de reportes con cada VM/equipo en línea.
 - software.canales_mirth: canales de integración HL7 con problema (estado distinto de
-  STARTED, cola máxima sobre el umbral o errores en el período).
+  STARTED, cola máxima sobre el umbral o errores en el período). mensajes_en_periodo y
+  errores_en_periodo: mensajes procesados por Mirth en el período (suma de todos los canales: un
+  mensaje que pasa por varios canales cuenta en cada uno); mas_activos: los canales con más tráfico.
 - software.certificados_ssl: con_alerta = vencen dentro del umbral de días;
   no_se_pudo_verificar = el agente no pudo conectarse a revisarlos (red, DNS, puerto, con el
   motivo). Eso NO significa que estén vencidos: es un problema de verificación a revisar.
@@ -135,6 +137,9 @@ DICCIONARIO_INTERNO = """
 - software.integridad_bases_checkdb: bases con errores de DBCC CHECKDB.
 - software.autoenrute_dicom: reglas de envío DICOM con cola (estudios esperando envío).
 - software.portal_paciente: estudios por estado de publicación al portal.
+- software.portal_entregas: resultados publicados en el portal paciente en el período
+  (publicados_en_periodo, estado Published del RIS) e imágenes generadas por el MPS
+  (iso_en_periodo). Aproximado: decilo como "alrededor de".
 - actividad_clinica.backlog_radiologia: borradores pendientes al cierre (aproximación).
 - control_calidad: datos faltantes o dudosos. Mencionalos en puntos_a_revisar.
 - casos_asana: pedidos y seguimientos escritos por personas (contexto de gestión).
@@ -148,6 +153,9 @@ DICCIONARIO_CLIENTE = """
 - recomendaciones_sugeridas: puntos que conviene que el hospital atienda; redactalos como
   recomendaciones constructivas.
 - casos_de_gestion: títulos de los pedidos del hospital atendidos en el período.
+- integraciones_y_portal: mensajes intercambiados entre los sistemas del hospital (historia
+  clínica, RIS, PACS) y resultados publicados en el portal paciente en el período (aproximado:
+  "alrededor de"). Es volumen de uso, no un problema.
 - datos_no_disponibles: áreas sin datos en el período: no digas nada sobre ellas.
 """
 
@@ -266,6 +274,16 @@ def _actividad_cliente(clinico: dict[str, Any] | None) -> dict[str, Any] | None:
     }
 
 
+def _volumen_cliente(sw: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Volumen de integraciones y de resultados entregados al portal (sin nombres técnicos)."""
+    sw = sw or {}
+    mensajes = (sw.get("canales_mirth") or {}).get("mensajes_en_periodo") or None
+    portal = (sw.get("portal_entregas") or {}).get("publicados_en_periodo")
+    if mensajes is None and portal is None:
+        return None
+    return {"mensajes_intercambiados_entre_sistemas": mensajes, "resultados_publicados_en_portal_paciente": portal}
+
+
 def _recomendaciones_cliente_individual(resumen: dict[str, Any]) -> list[str]:
     sw = resumen.get("software") or {}
     infra = resumen.get("infraestructura") or {}
@@ -316,6 +334,7 @@ def vista_individual(resumen: dict[str, Any], asana: dict[str, list[str]], audie
             "rendimiento_promedio": {k: (v or {}).get("avg") for k, v in (infra.get("metricas") or {}).items()
                                      if k in ("cpu_host", "ram_host")},
             "actividad_clinica": _actividad_cliente(resumen.get("actividad_clinica")),
+            "integraciones_y_portal": _volumen_cliente(resumen.get("software")),
             "recomendaciones_sugeridas": _recomendaciones_cliente_individual(resumen),
             "casos_de_gestion": [c.splitlines()[0].replace("CASO: ", "") for c in asana.get("humanos", [])
                                  if c and not c.startswith("[NOTA")],

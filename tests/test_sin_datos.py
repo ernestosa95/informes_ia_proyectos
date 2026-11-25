@@ -156,3 +156,20 @@ def test_cliente_sin_host_ni_idrac_no_muestra_sd_ni_seccion_vacia():
     assert "2. Gestión de Incidencias" in html and "3. Calidad" in html
     interno = render.renderizar_html(ai_report.completar_con_cifras({**ia, "meta": {"tipo": "interno"}}, resumen, {"humanos": []}))
     assert "s/d" in interno and "2. Estado de la Infraestructura" in interno and "3. Gestión de Incidencias" in interno
+
+
+def test_volumen_mirth_y_portal():
+    from datetime import timedelta as td
+    from informes_ia.software_auditor import analizar_software
+    m = lambda h, rec, err: {"app_name": "mirth", "component_id": "[SE] IN", "status_value": "STARTED",
+                             "metric_value": 0, "extra_data": {"recibidos": rec, "errored": err},
+                             "timestamp": T0 + td(hours=h)}
+    p = lambda h, cod, total, l24: {"app_name": "patient_portal", "component_id": f"RIS:{cod}",
+                                    "status_value": "", "metric_value": total,
+                                    "extra_data": {"origin": "RIS", "code": cod, "last_24h": l24},
+                                    "timestamp": T0 + td(hours=h)}
+    # Mirth: 100 -> 150 -> 30 (reinicio) = 50 + 30. Portal: Published 1000 -> 1040 en el día.
+    filas = [m(0, 100, 0), p(0, "1", 1000, 5), m(1, 150, 2), m(2, 30, 1), p(2, "1", 1040, 20), p(2, "5", 3, 3)]
+    sw = analizar_software(filas, CONFIG)
+    assert sw["canales_mirth"]["mensajes_en_periodo"] == 80 and sw["canales_mirth"]["errores_en_periodo"] == 3
+    assert sw["portal_entregas"] == {"publicados_en_periodo": 40, "iso_en_periodo": None}

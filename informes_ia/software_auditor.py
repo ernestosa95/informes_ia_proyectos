@@ -55,6 +55,57 @@ def _rango_severidad(valor: str | None) -> int:
     return _ORDEN_SEVERIDAD.get((valor or "").upper(), -1)
 
 
+# Portal paciente: estados que cuentan como entrega (misma regla que volumen_integraciones.py del
+# server). RIS 1 = Published (lo que el paciente ve); MPS 4/9 = DONE/BURNER (imágenes generadas).
+_PORTAL_ENTREGA = {("RIS", "1"): "publicados", ("MPS", "4"): "iso", ("MPS", "9"): "iso"}
+
+
+def _crecimiento(anterior: int | None, actual: int) -> int:
+    """Lo que creció un contador acumulado; si bajó, se reinició y todo `actual` es nuevo."""
+    if anterior is None:
+        return 0
+    return actual - anterior if actual >= anterior else actual
+
+
+def entregas_portal(filas_portal: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """
+    Resultados entregados al portal en el período (aproximado). Los estados finales crecen con el
+    uso: por día cuenta lo que creció el total, con piso en lo que la última lectura del día da
+    como entrado en 24 h (por si la cola se purga). Una lectura sin el estado no es un 0.
+    """
+    fotos: dict[Any, dict[str, list[int]]] = {}
+    for f in filas_portal:
+        extra = _parse_extra(f.get("extra_data"))
+        clave = (str(extra.get("origin") or ""), str(extra.get("code") or ""))
+        tipo = _PORTAL_ENTREGA.get(clave)
+        ts = a_datetime(f.get("timestamp"))
+        if tipo is None or ts is None:
+            continue
+        par = fotos.setdefault(ts, {}).setdefault(tipo, [0, 0])
+        par[0] += _entero(f.get("metric_value"))
+        par[1] += _entero(extra.get("last_24h"))
+    if not fotos:
+        return None
+    crecimiento: dict[str, dict[str, int]] = {}
+    ultimas_24h: dict[str, dict[str, int]] = {}
+    anterior: dict[str, int] = {}
+    for ts in sorted(fotos):
+        dia = ts.date().isoformat()
+        for tipo, (total, en_24h) in fotos[ts].items():
+            if tipo in anterior and total > anterior[tipo]:
+                crecimiento.setdefault(dia, {}).setdefault(tipo, 0)
+                crecimiento[dia][tipo] += total - anterior[tipo]
+            anterior[tipo] = total
+            ultimas_24h.setdefault(dia, {})[tipo] = en_24h
+    salida: dict[str, Any] = {"publicados_en_periodo": None, "iso_en_periodo": None}
+    for dia, por_tipo in ultimas_24h.items():
+        for tipo, en_24h in por_tipo.items():
+            n = max(crecimiento.get(dia, {}).get(tipo, 0), en_24h)
+            campo = f"{tipo}_en_periodo"
+            salida[campo] = (salida[campo] or 0) + n
+    return salida
+
+
 def analizar_software(
     filas: list[dict[str, Any]],
     config: ConfiguracionGlobal,
@@ -74,6 +125,7 @@ def analizar_software(
     checkdb: dict[str, dict[str, Any]] = {}
     reglas_dicom: dict[str, dict[str, Any]] = {}
     portal: dict[str, dict[str, Any]] = {}
+    filas_portal: list[dict[str, Any]] = []
 
     for fila in filas:
         app_name = fila.get("app_name")
@@ -117,6 +169,7 @@ def analizar_software(
             canal = fila.get("component_id") or "?"
             cola = _entero(fila.get("metric_value"))
             errored = _entero(extra.get("errored"))
+            recibidos = _entero(extra.get("recibidos"))
             c = canales_mirth.get(canal)
             if c is None:
                 c = canales_mirth[canal] = {
@@ -124,14 +177,17 @@ def analizar_software(
                     "instancia": extra.get("instancia"),
                     "cola_maxima_periodo": cola,
                     "errores_en_periodo": 0,
+                    "mensajes_en_periodo": 0,
                     "_errored_anterior": errored,
+                    "_recibidos_anterior": recibidos,
                 }
             else:
-                # errored es acumulado desde que arrancó el canal: se suma lo que
-                # crece; si baja, el canal se reinició y el valor nuevo es todo nuevo.
-                delta = errored - c["_errored_anterior"]
-                c["errores_en_periodo"] += delta if delta >= 0 else errored
+                # errored y recibidos son acumulados desde que arrancó el canal: se suma lo
+                # que crece; si baja, el canal se reinició y el valor nuevo es todo nuevo.
+                c["errores_en_periodo"] += _crecimiento(c["_errored_anterior"], errored)
+                c["mensajes_en_periodo"] += _crecimiento(c["_recibidos_anterior"], recibidos)
                 c["_errored_anterior"] = errored
+                c["_recibidos_anterior"] = recibidos
                 c["cola_maxima_periodo"] = max(c["cola_maxima_periodo"], cola)
             c["estado"] = fila.get("status_value")
             c["cola_actual"] = cola
@@ -163,6 +219,7 @@ def analizar_software(
             p_["descripcion"] = fila.get("status_value") or extra.get("state") or p_.get("descripcion")
             p_["actual"] = total
             p_["maximo_periodo"] = max(p_["maximo_periodo"], total)
+            filas_portal.append(fila)
 
         elif app_name == "sql_backup":
             pass  # se resuelve con `backups` (ver docstring)
@@ -179,6 +236,7 @@ def analizar_software(
     canales_con_problema = []
     for c in canales_mirth.values():
         c.pop("_errored_anterior", None)
+        c.pop("_recibidos_anterior", None)
         if (
             (c["estado"] or "").upper() != "STARTED"
             or c["cola_maxima_periodo"] > config.mirth.queued_threshold
@@ -222,6 +280,7 @@ def analizar_software(
             )[:10],
         } if reglas_dicom else None,
         "portal_paciente": list(portal.values()) or None,
+        "portal_entregas": entregas_portal(filas_portal),
         "certificados_ssl": {
             "total_monitoreados": len(certificados),
             "con_alerta": certificados_alerta,
@@ -235,6 +294,10 @@ def analizar_software(
         },
         "canales_mirth": {
             "total_canales": len(canales_mirth),
+            # Mensajes procesados (suma de canales: uno que pasa por varios canales cuenta en cada uno).
+            "mensajes_en_periodo": sum(c["mensajes_en_periodo"] for c in canales_mirth.values()),
+            "errores_en_periodo": sum(c["errores_en_periodo"] for c in canales_mirth.values()),
+            "mas_activos": sorted(canales_mirth.values(), key=lambda c: -c["mensajes_en_periodo"])[:5],
             "con_problema": canales_con_problema,
             "umbral_cola": config.mirth.queued_threshold,
         },
