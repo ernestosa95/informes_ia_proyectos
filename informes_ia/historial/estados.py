@@ -49,7 +49,7 @@ class TipoFallo(str, Enum):
 #   RESPUESTA_INVALIDA = 2  →  1 intento inicial + 1 reintento = 2 llamadas.
 # (ARQUITECTURA.md: "red = 3 intentos, respuesta inválida = 2 intentos".)
 INTENTOS_POR_TIPO: dict[TipoFallo, int] = {
-    TipoFallo.RED: 3,
+    TipoFallo.RED: 5,   # 01/12/2026: con 3 intentos en ~6 s, un 503 de Gemini por alta demanda no llegaba a pasar
     TipoFallo.RESPUESTA_INVALIDA: 2,
 }
 
