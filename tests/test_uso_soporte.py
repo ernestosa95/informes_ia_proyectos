@@ -206,3 +206,14 @@ def test_pipeline_completo_y_html(monkeypatch):
 def test_revisar_textos_avisa_identificadores():
     avisos = ai_report_uso.revisar_textos({"titular": {"destacado": "La VM ARP19APPV y el agente", "texto": ""}})
     assert avisos and "ARP19APPV" in avisos[0]
+
+
+def test_llamada_a_gemini_con_tope_de_tiempo():
+    from informes_ia import ai_report
+    vistos = []
+
+    class Cliente:
+        models = SimpleNamespace(generate_content=lambda model, contents, config: (
+            vistos.append(config), SimpleNamespace(text="{}", model_version="m"))[1])
+    ai_report._llamar_gemini(Cliente(), ["x"], {"type": "object"}, "m")
+    assert vistos[0].http_options.timeout == ai_report.TIMEOUT_GEMINI_S * 1000

@@ -234,6 +234,9 @@ def generar_json_con_ia(
     return _llamar_gemini(client, [prompt, *pdfs], esquema, model_name)
 
 
+TIMEOUT_GEMINI_S = 300
+
+
 def _llamar_gemini(
     client: genai.Client, contenido: list[Any], esquema: dict[str, Any], model_name: str
 ) -> dict[str, Any]:
@@ -242,6 +245,9 @@ def _llamar_gemini(
         response_mime_type="application/json",
         response_json_schema=esquema,
         temperature=0.2,   # bajo: el informe tiene que ser fiel a los datos, no creativo
+        # Sin tope, una conexión que no responde deja al worker (un informe por vez) colgado para
+        # siempre y frena todos los informes (01/12/2026). Al vencer es un error de red: se reintenta.
+        http_options=types.HttpOptions(timeout=TIMEOUT_GEMINI_S * 1000),
     )
 
     try:
