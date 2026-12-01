@@ -19,13 +19,14 @@ Puntos clave de diseño (ARQUITECTURA.md):
 from __future__ import annotations
 
 import tempfile
+from datetime import timedelta
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from google import genai
 
-from . import ai_report, asana_client, db, docs_context, grupo, preprocess, render
+from . import ai_report, ai_report_uso, asana_client, casos_csac, db, docs_context, grupo, preprocess, render, uso_soporte
 from .conexion import a_datetime
 from .event_tracker import cobertura
 from .fuentes import FuenteDatos, resolver
@@ -57,6 +58,12 @@ class ContextoReporte:
     # Informe de grupo: {"id", "nombre", "hospital_ids"}. None = informe de un hospital.
     grupo: dict[str, Any] | None = None
     hospital_id: str | None = None
+    # Formato "uso_soporte": la petición completa (sitios, cliente, contexto del usuario).
+    peticion: dict[str, Any] | None = None
+
+
+def es_uso_soporte(peticion: dict[str, Any]) -> bool:
+    return peticion.get("formato") == "uso_soporte"
 
 
 class PipelineReal:
@@ -93,6 +100,8 @@ class PipelineReal:
     # ── FASE 1: preparación (una vez, NO se reintenta) ───────────────────
 
     def preparar_contexto(self, peticion: dict[str, Any]) -> ContextoReporte:
+        if es_uso_soporte(peticion):
+            return self._preparar_contexto_uso(peticion)
         if peticion.get("alcance") == "grupo":
             return self._preparar_contexto_grupo(peticion)
         hospital_id = peticion["hospital_id"]
@@ -156,6 +165,45 @@ class PipelineReal:
             tipo_reporte=peticion.get("tipo_reporte", "cliente"), grupo=datos_grupo,
         )
 
+    def _preparar_contexto_uso(self, peticion: dict[str, Any]) -> ContextoReporte:
+        """
+        Informe de servicio de soporte y uso clínico. La petición la arma el server:
+        {"formato": "uso_soporte", "sitios": [{"hospital_id", "nombre", "csac_project_id"}],
+         "cliente", "contexto": {...}, "elaborado_por": {...}, fecha_inicio, fecha_fin (inclusive)}.
+        Si Asana falla en un sitio, el informe NO sale con 0 casos: se corta con error.
+        """
+        sitios = peticion.get("sitios") or []
+        if not sitios:
+            raise HospitalInexistente("el informe de uso y soporte no tiene sitios")
+        inicio = a_datetime(peticion["fecha_inicio"]).replace(tzinfo=None)
+        # fecha_fin llega inclusive ("... 23:59:59"): el cálculo usa fin exclusivo.
+        fin = a_datetime(peticion["fecha_fin"]).replace(tzinfo=None)
+        fin = fin.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+
+        casos_por_sitio: dict[str, list[dict[str, Any]] | None] = {}
+        for s in sitios:
+            gid = (s.get("csac_project_id") or "").strip()
+            if not gid:
+                casos_por_sitio[s["hospital_id"]] = None
+                continue
+            try:
+                crudos = casos_csac.casos_csac(
+                    self.settings.asana_access_token, gid, inicio, fin,
+                    zona_horaria=self.settings.zona_horaria, anonimizar_texto=self.settings.anonimizar_asana)
+            except casos_csac.ErrorAsana as e:
+                raise FalloRed(f"Asana ({s.get('nombre') or s['hospital_id']}): {e}") from e
+            casos_por_sitio[s["hospital_id"]] = [uso_soporte.normalizar_caso(c, s["hospital_id"]) for c in crudos]
+
+        resumen = uso_soporte.generar_resumen(self.fuente, sitios, inicio, fin, casos_por_sitio)
+        if not resumen["totales"]["admitidos"] and not resumen["totales"]["firmados"] and not resumen["casos"]:
+            raise SinDatos("ningún sitio tiene KPIs de RIS/PACS ni casos de soporte en el período")
+        return ContextoReporte(
+            resumen=resumen, asana_txt={"humanos": [], "automaticos": []},
+            hospital_nombre=peticion.get("cliente") or sitios[0].get("nombre") or sitios[0]["hospital_id"],
+            pdfs=[], tipo_reporte=peticion.get("tipo_reporte", "cliente"),
+            grupo=peticion.get("grupo"), hospital_id=peticion.get("hospital_id"), peticion=peticion,
+        )
+
     # ── FASE 2: llamada a la IA (reintentable) ───────────────────────────
 
     def generador_ia(self, contexto: ContextoReporte) -> dict[str, Any]:
@@ -164,6 +212,17 @@ class PipelineReal:
         Error de API (incluido el 429 con su retryDelay) -> FalloRed;
         texto que no es JSON -> RespuestaInvalida.
         """
+        if contexto.peticion is not None and es_uso_soporte(contexto.peticion):
+            try:
+                data = ai_report_uso.generar_json(
+                    self.client, contexto.resumen, contexto.peticion.get("contexto") or {},
+                    contexto.hospital_nombre, contexto.tipo_reporte, model_name=self.settings.gemini_model_json)
+            except ai_report.ErrorAPIGemini as e:
+                raise FalloRed(str(e), retry_delay_s=e.retry_delay_s) from e
+            except ai_report.RespuestaNoJSON as e:
+                raise RespuestaInvalida(str(e)) from e
+            return ai_report_uso.completar_con_cifras(data, contexto.resumen, contexto.peticion)
+
         try:
             if contexto.grupo is not None:
                 data = ai_report.generar_json_grupo(
@@ -189,6 +248,8 @@ class PipelineReal:
 
     def generar_grafico_png(self, peticion: dict[str, Any]) -> bytes | None:
         """Genera el PNG real y devuelve sus bytes (para guardar como BLOB)."""
+        if es_uso_soporte(peticion):
+            return None     # sus gráficos son SVG dentro del HTML (graficos_svg.py)
         if peticion.get("alcance") == "grupo":
             return self._grafico_grupo(peticion)
         hospital_id = peticion["hospital_id"]

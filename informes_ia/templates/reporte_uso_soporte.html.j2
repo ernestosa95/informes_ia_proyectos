@@ -1,0 +1,295 @@
+{#- Informe de servicio de soporte y uso clínico (formato "uso_soporte"). Ver uso_soporte.py. -#}
+{%- set c = data.cifras -%}
+{%- set t = c.totales -%}
+{%- set p = data.portada -%}
+{%- set prev = data.preventivo -%}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<style>
+  @page {
+    size: A4;
+    margin: 27mm 15mm 17mm 15mm;
+    background: url("{{ banda }}") no-repeat -15mm -27mm;
+    background-size: 210mm 15mm;
+    @top-left { content: "CLIENTE: {{ p.cliente|upper }}"; color: #fff; font: bold 9.5pt Liberation Sans, Arial, sans-serif;
+                vertical-align: top; padding-top: 4.2mm; }
+    @top-right { content: "TECNOIMAGEN"; color: #fff; font: bold 9.5pt Liberation Sans, Arial, sans-serif;
+                 vertical-align: top; padding-top: 4.2mm; }
+    @bottom-left { content: "Medical IT · Informe de servicio de soporte"; color: #8a94a3; font: 7.5pt Liberation Sans, Arial, sans-serif; }
+    @bottom-right { content: "Página " counter(page); color: #8a94a3; font: 7.5pt Liberation Sans, Arial, sans-serif; }
+  }
+  @page portada { margin: 0; background: none;
+    @top-left { content: none; } @top-right { content: none; } @bottom-left { content: none; } @bottom-right { content: none; } }
+  * { box-sizing: border-box; }
+  body { font-family: "Liberation Sans", Arial, Helvetica, sans-serif; color: #2c3e50; font-size: 8.6pt; line-height: 1.45; margin: 0; }
+  .pagina { page-break-before: always; }
+  .portada { page: portada; position: relative; width: 210mm; height: 297mm; overflow: hidden; }
+  .portada .foto { position: absolute; left: 0; bottom: 0; width: 210mm; height: 165mm; object-fit: cover; }
+  .portada .curvas { position: absolute; left: 0; top: 0; width: 210mm; height: 297mm; }
+  .portada .marca { position: absolute; right: 15mm; top: 16mm; font-weight: bold; font-size: 10pt; color: #2c3e50; }
+  .portada .titulos { position: absolute; left: 15mm; top: 44mm; }
+  .portada .t1 { font-size: 21pt; color: #6b7684; letter-spacing: .3pt; }
+  .portada .t2 { font-size: 23pt; font-weight: bold; color: #0a6fb5; line-height: 1.12; }
+  .portada .periodo { font-size: 10pt; color: #5f6b7a; margin-top: 4mm; }
+  .portada .cliente { position: absolute; left: 15mm; top: 107mm; width: 175mm; }
+  .portada .cliente b { font-size: 10pt; }
+  .portada .cliente div { font-size: 7.8pt; color: #5f6b7a; margin-top: 1mm; }
+  .portada .autor { position: absolute; left: 15mm; top: 124mm; font-size: 7.8pt; color: #5f6b7a; }
+  .portada .autor .lbl { font-size: 7.5pt; letter-spacing: .4pt; }
+  .portada .autor b { display: block; color: #2c3e50; font-size: 9.5pt; margin-top: .6mm; }
+
+  .seccion { font-size: 8pt; color: #6b7684; text-transform: uppercase; margin: 0; }
+  h1 { font-size: 14.5pt; color: #34495e; text-transform: uppercase; margin: .5mm 0 0 0; line-height: 1.2; }
+  .regla { border: none; border-top: 1px solid #d5dbe3; margin: 3.5mm 0 4.5mm; }
+  .tarjetas { display: flex; flex-wrap: wrap; gap: 2.4mm; margin-bottom: 3mm; }
+  .tarjeta { width: calc((100% - 4.8mm) / 3); border: 1px solid #d5dbe3; border-radius: 3mm; padding: 2.6mm 3.4mm; }
+  .tarjeta .n { font-size: 16pt; font-weight: bold; color: #1b3f8b; }
+  .tarjeta .n.verde { color: #27a17b; } .tarjeta .n.azul { color: #1f6fc5; }
+  .tarjeta .l { font-size: 6.8pt; text-transform: uppercase; color: #5f6b7a; }
+  .destacado { border: 1px solid #d5dbe3; border-left: 1.4mm solid #0a6fb5; border-radius: 2mm; padding: 3mm 4mm; margin-bottom: 3.5mm; }
+  .caja { background: #f6f8fa; border: 1px solid #d5dbe3; border-radius: 3mm; padding: 3.2mm 4mm 3.4mm; margin-bottom: 3.5mm; page-break-inside: avoid; }
+  .caja h2 { font-size: 10pt; text-transform: uppercase; margin: 0 0 2.4mm; color: #2c3e50; }
+  .caja.blanca { background: #fff; }
+  table { width: 100%; border-collapse: collapse; background: #fff; font-size: 7.6pt; }
+  th { background: #e9edf2; color: #34495e; font-weight: bold; padding: 1.5mm 2mm; border: 1px solid #d5dbe3; text-align: center; }
+  th.azul-claro { background: #a9d4f5; } th.azul { background: #0d3b8c; color: #fff; }
+  td { padding: 1.3mm 2mm; border: 1px solid #e1e6ec; text-align: right; }
+  td.txt { text-align: left; }
+  tr.total td { background: #eef1f5; font-weight: bold; }
+  .nota { font-size: 6.8pt; color: #6b7684; margin-top: 2mm; }
+  .lectura { font-size: 8.6pt; margin: 2mm 0 1mm; }
+  .dos { display: flex; gap: 3.5mm; }
+  .dos > .caja { flex: 1; }
+  ul { margin: 0; padding-left: 4.5mm; } li { margin-bottom: .8mm; font-size: 7.8pt; }
+  ol { margin: 0; padding-left: 5mm; } ol > li { margin-bottom: 1.4mm; font-size: 8pt; }
+  ol.sub { list-style: lower-alpha; margin-top: 1mm; }
+  .punto { display: inline-block; width: 2.4mm; height: 2.4mm; border-radius: 50%; margin-right: 1.5mm; vertical-align: -.3mm; }
+  .dona-fila { display: flex; align-items: center; gap: 6mm; }
+  .dona-fila .grafico { width: 50mm; }
+  .dona-fila table { width: 62%; }
+  .control { border: 2px solid #c0392b; background: #fdecea; padding: 3mm; margin-bottom: 4mm; font-size: 8pt; }
+  .anexo h3 { font-size: 9pt; margin: 2.5mm 0 1.2mm; }
+  /* Vista previa en el navegador (el PDF usa @page): hoja centrada con márgenes. */
+  @media screen {
+    html { background: #e9edf2; }
+    body { width: 210mm; margin: 0 auto; padding: 0 15mm 15mm; background: #fff; }
+    .portada { margin-left: -15mm; }
+    .pagina { padding-top: 12mm; border-top: 6px solid #0a6fb5; margin-top: 10mm; }
+  }
+</style>
+</head>
+<body>
+
+{#- ── PORTADA ── -#}
+<div class="portada">
+  {% if portada_img %}<img class="foto" src="{{ portada_img }}">{% endif %}
+  <svg class="curvas" viewBox="0 0 210 297" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+    <path d="M0,0 H210 V133 C150,160 70,160 0,148 Z" fill="#fff"/>
+    <path d="M210,165 C185,205 150,250 85,297 H210 Z" fill="#0a6fb5"/>
+    <path d="M210,205 C190,235 165,265 120,297 H210 Z" fill="#2aa7e0"/>
+    <path d="M0,275 C60,280 110,282 160,297 H0 Z" fill="#0a6fb5"/>
+  </svg>
+  <div class="marca">TECNOIMAGEN</div>
+  <div class="titulos">
+    <div class="t1">INFORME DE</div>
+    <div class="t2">SERVICIO DE SOPORTE<br>Y USO CLÍNICO</div>
+    <div class="periodo">{{ data.meta.periodo|replace(" al ", " al ") }}</div>
+  </div>
+  <div class="cliente"><b>CLIENTE: {{ p.cliente|upper }}</b><div>{{ p.sitios }}</div></div>
+  {% if p.elaborado_por %}
+  <div class="autor"><span class="lbl">ELABORADO POR</span><b>{{ p.elaborado_por }}</b>{{ p.cargo }}</div>
+  {% endif %}
+</div>
+
+{#- ── RESUMEN EJECUTIVO ── -#}
+<div class="pagina">
+  {% if data.control_calidad and data.meta.tipo == 'interno' %}
+  <div class="control"><b>Control de calidad:</b><ul>{% for a in data.control_calidad %}<li>{{ a }}</li>{% endfor %}</ul></div>
+  {% endif %}
+  <p class="seccion">Resumen ejecutivo</p>
+  <h1>Servicio y uso clínico {{ titulo_sitios }}</h1>
+  <hr class="regla">
+  <div class="tarjetas">
+    <div class="tarjeta"><div class="n">{{ miles(t.admitidos) }}</div><div class="l">Pacientes admitidos</div></div>
+    <div class="tarjeta"><div class="n verde">{{ miles(t.almacenados) }}</div><div class="l">Estudios almacenados en PACS</div></div>
+    <div class="tarjeta"><div class="n azul">{{ miles(t.firmados) }}</div><div class="l">Informes firmados en el sistema</div></div>
+    {% if t.tiempos %}
+    <div class="tarjeta"><div class="n">{{ miles(t.casos) }}</div><div class="l">Casos de soporte atendidos</div></div>
+    <div class="tarjeta"><div class="n verde">{{ t.tiempos.resueltos_pct }} %</div><div class="l">Casos resueltos ({{ t.tiempos.resueltos }} de {{ t.tiempos.casos }})</div></div>
+    <div class="tarjeta"><div class="n azul">{{ horas(t.tiempos.mediana_horas) }}</div><div class="l">Mediana de resolución</div></div>
+    {% endif %}
+  </div>
+
+  {% if data.titular.destacado or data.titular.texto %}
+  <div class="destacado"><b>{{ data.titular.destacado }}</b> {{ data.titular.texto }}</div>
+  {% endif %}
+
+  <div class="caja">
+    <h2>Indicadores por sitio · {{ largo_periodo }}</h2>
+    <table>
+      <tr><th>Sitio</th><th class="azul-claro">Pacientes admitidos</th><th class="azul">Informes firmados</th>
+          <th>Casos de soporte</th><th>Casos cada 1.000 admisiones</th></tr>
+      {% for s in c.sitios %}
+      <tr><td class="txt">{{ s.nombre }}</td><td>{{ miles(s.admitidos) }}{{ marca(s.hospital_id, 'actual') }}</td>
+          <td>{{ miles(s.firmados) }}{{ marca(s.hospital_id, 'actual') }}</td>
+          <td>{{ miles(s.casos) if s.casos is not none else '—' }}</td>
+          <td>{{ coma(s.casos_por_mil) }}{{ marca(s.hospital_id, 'actual') if s.casos_por_mil is not none }}</td></tr>
+      {% endfor %}
+      <tr class="total"><td class="txt">TOTAL</td><td>{{ miles(t.admitidos) }}</td><td>{{ miles(t.firmados) }}</td>
+          <td>{{ miles(t.casos) if t.casos is not none else '—' }}</td><td>{{ coma(t.casos_por_mil) }}</td></tr>
+    </table>
+    {% for n in notas_actual %}<div class="nota">{{ n.marca }} {{ n.texto }}</div>{% endfor %}
+  </div>
+
+  <div class="caja">
+    <h2>Comparación con {{ largo_anterior }}</h2>
+    <table>
+      <tr><th rowspan="2">Sitio</th><th colspan="3" class="azul-claro">Pacientes admitidos</th><th colspan="3" class="azul">Informes firmados</th></tr>
+      <tr><th>{{ rango_anterior }}</th><th>{{ rango_actual }}</th><th>Variación</th><th>{{ rango_anterior }}</th><th>{{ rango_actual }}</th><th>Variación</th></tr>
+      {% for s in c.sitios %}
+      <tr><td class="txt">{{ s.nombre }}{{ marca(s.hospital_id) }}</td>
+          <td>{{ miles(s.anterior.admitidos) }}</td><td>{{ miles(s.admitidos) }}</td><td>{{ s.variacion_admitidos.texto }}</td>
+          <td>{{ miles(s.anterior.firmados) }}</td><td>{{ miles(s.firmados) }}</td><td>{{ s.variacion_firmados.texto }}</td></tr>
+      {% endfor %}
+      <tr class="total"><td class="txt">TOTAL</td>
+          <td>{{ miles(t.anterior.admitidos) }}</td><td>{{ miles(t.admitidos) }}</td><td>{{ t.variacion_admitidos.texto }}</td>
+          <td>{{ miles(t.anterior.firmados) }}</td><td>{{ miles(t.firmados) }}</td><td>{{ t.variacion_firmados.texto }}</td></tr>
+    </table>
+    {% for n in notas_anterior %}<div class="nota">{{ n.marca }} {{ n.texto }}</div>{% endfor %}
+  </div>
+</div>
+
+{#- ── USO CLÍNICO Y SOPORTE ── -#}
+<div class="pagina">
+  <p class="seccion">Uso clínico y soporte</p>
+  <h1>{{ data.titulo_uso or "Uso clínico y demanda de soporte" }}</h1>
+  <hr class="regla">
+  <div class="caja">
+    <h2>Informes firmados{% if t.tiempos %} y casos de soporte{% endif %} por mes</h2>
+    {{ grafico_uso|safe }}
+    {% if data.lectura_uso %}<p class="lectura">{{ data.lectura_uso }}</p>{% endif %}
+  </div>
+  <div class="caja">
+    <h2>Pacientes admitidos por sitio</h2>
+    <div class="dona-fila">
+      <div class="grafico">{{ grafico_dona|safe }}</div>
+      <table>
+        <tr><th class="txt" style="text-align:left">Sitio</th><th>Admitidos</th><th>%</th></tr>
+        {% for s in c.sitios %}
+        <tr><td class="txt"><span class="punto" style="background:{{ colores[loop.index0 % colores|length] }}"></span>{{ s.nombre }}</td>
+            <td>{{ miles(s.admitidos) }}</td><td>{{ pct(s.admitidos, t.admitidos) }}</td></tr>
+        {% endfor %}
+      </table>
+    </div>
+  </div>
+</div>
+
+{#- ── MESA DE AYUDA ── -#}
+{% if t.tiempos %}
+<div class="pagina">
+  <p class="seccion">Atención de casos</p>
+  <h1>Mesa de ayuda: volumen, tiempos y temas</h1>
+  <hr class="regla">
+  <div class="caja">
+    <h2>Casos de soporte por mes</h2>
+    {% if promedios_texto %}<div class="nota" style="text-align:right;margin:0 0 1mm">- - - promedio mensual: {{ promedios_texto }}</div>{% endif %}
+    {{ grafico_casos|safe }}
+    {% if data.lectura_casos %}<p class="lectura">{{ data.lectura_casos }}</p>{% endif %}
+  </div>
+  <div class="caja">
+    <h2>Tiempos por sitio</h2>
+    <table>
+      <tr><th>Sitio</th><th>Casos</th><th>Mediana de resolución</th><th>Resueltos en menos de 24 h</th></tr>
+      {% for s in sitios_por_casos %}
+      <tr><td class="txt">{{ s.nombre }}</td><td>{{ s.tiempos.casos }}</td><td>{{ horas(s.tiempos.mediana_horas) }}</td>
+          <td>{{ s.tiempos.menos_24h_pct ~ ' %' if s.tiempos.menos_24h_pct is not none else '—' }}</td></tr>
+      {% endfor %}
+      <tr class="total"><td class="txt">TOTAL</td><td>{{ t.tiempos.casos }}</td><td>{{ horas(t.tiempos.mediana_horas) }}</td>
+          <td>{{ t.tiempos.menos_24h_pct ~ ' %' if t.tiempos.menos_24h_pct is not none else '—' }}</td></tr>
+    </table>
+    <div class="nota">Horas corridas desde que se registra el caso hasta su cierre, sobre los casos resueltos.</div>
+  </div>
+  {% if data.temas %}
+  <div class="caja">
+    <h2>Temas atendidos</h2>
+    <table>
+      <tr><th style="width:24%">Tema</th><th style="width:8%">Casos</th><th>Qué incluye</th></tr>
+      {% for tm in data.temas %}
+      <tr><td class="txt"><b>{{ tm.tema }}</b></td><td style="text-align:center">{{ tm.casos }}</td><td class="txt">{{ tm.descripcion }}</td></tr>
+      {% endfor %}
+    </table>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+
+{#- ── MÁS ALLÁ DE LA MESA DE AYUDA ── -#}
+{% set bloques = [("Integración y seguridad", prev.integracion_seguridad), ("Infraestructura", prev.infraestructura),
+                  ("Nuevas funcionalidades y equipos", prev.funcionalidades), ("Capacitación", prev.capacitacion)] %}
+{% set con_material = bloques|selectattr(1)|list %}
+{% if prev.monitoreo or con_material or data.propuestas %}
+<div class="pagina">
+  <p class="seccion">Trabajo preventivo, mejoras y propuestas</p>
+  <h1>Más allá de la mesa de ayuda</h1>
+  <hr class="regla">
+  {% if prev.monitoreo %}
+  <div class="caja blanca"><h2>Monitoreo remoto permanente</h2><div>{{ prev.monitoreo }}</div></div>
+  {% endif %}
+  {% for par in con_material|batch(2) %}
+  <div class="dos">
+    {% for titulo, texto in par %}
+    <div class="caja blanca"><h2>{{ titulo }}</h2><ul>{% for l in lineas(texto) %}<li>{{ l }}</li>{% endfor %}</ul></div>
+    {% endfor %}
+  </div>
+  {% endfor %}
+  {% if data.propuestas %}
+  <div class="destacado"><h2 style="font-size:10pt;margin:0 0 2mm">Propuestas para {{ anio_siguiente }}</h2>
+    <ol>
+      {% for pr in lineas(data.propuestas) %}
+      {% set partes = pr.split(" | ") %}
+      {% set cab = partes[0].split(":", 1) %}
+      <li>{% if cab|length == 2 %}<b>{{ cab[0] }}:</b>{{ cab[1] }}{% else %}{{ partes[0] }}{% endif %}
+        {% if partes|length > 1 %}<ol class="sub">{% for sp in partes[1:] %}{% set sc = sp.split(":", 1) %}
+          <li>{% if sc|length == 2 %}<b>{{ sc[0] }}:</b>{{ sc[1] }}{% else %}{{ sp }}{% endif %}</li>{% endfor %}</ol>{% endif %}
+      </li>
+      {% endfor %}
+    </ol>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+
+{#- ── ANEXO ── -#}
+<div class="pagina anexo">
+  <p class="seccion">Anexo</p>
+  <h1>Guía de lectura y fuentes</h1>
+  <hr class="regla">
+  <div class="caja">
+    <h3>1. USO CLÍNICO (RIS Y PACS)</h3>
+    <ul>
+      <li><b>Admitidos:</b> pacientes que se presentaron en la recepción y fueron ingresados.</li>
+      <li><b>Asociados:</b> imágenes vinculadas a la orden, listas para diagnóstico.</li>
+      <li><b>Informes firmados (definitivos):</b> informes firmados digitalmente, cerrados y listos para entrega.</li>
+      <li><b>Almacenados:</b> estudios que llegaron a los servidores PACS.</li>
+    </ul>
+    {% if t.tiempos %}
+    <h3>2. SOPORTE</h3>
+    <ul>
+      <li><b>Caso de soporte:</b> cada reclamo o pedido registrado en la mesa de ayuda de Tecnoimagen para {{ 'los ' ~ c.sitios|length ~ ' sitios' if c.sitios|length > 1 else 'el sitio' }}. No incluye alertas de monitoreo ni tareas programadas.</li>
+      <li><b>Tiempo de resolución:</b> horas corridas entre el registro del caso y su cierre.</li>
+      <li><b>Casos cada 1.000 admisiones:</b> casos de soporte del sitio divididos por sus pacientes admitidos, por mil.</li>
+    </ul>
+    {% endif %}
+    <h3>{{ '3' if t.tiempos else '2' }}. FUENTES Y PERÍODO</h3>
+    <ul>
+      <li>Uso clínico: indicadores de RIS y PACS de cada sitio registrados por TecnoMonitor. Se toman los meses de {{ c.meses[0].etiqueta }} a {{ c.meses[-1].etiqueta }} ({{ data.meta.periodo }}) y, para la comparación, {{ rango_anterior_largo }}.</li>
+      {% if t.tiempos %}<li>Soporte: mesa de ayuda de Tecnoimagen, casos registrados del {{ data.meta.periodo }}.</li>{% endif %}
+      {% for n in c.notas_datos %}<li>{{ n.texto }}</li>{% endfor %}
+    </ul>
+  </div>
+</div>
+
+</body>
+</html>
