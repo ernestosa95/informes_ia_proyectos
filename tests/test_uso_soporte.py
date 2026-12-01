@@ -228,3 +228,27 @@ def test_proyecto_compartido_se_rechaza(monkeypatch):
     monkeypatch.setattr(pipeline_real, "MAX_CASOS_SITIO", 2)
     with pytest.raises(pipeline_real.SinDatos, match="proyecto compartido"):
         pipe.preparar_contexto(PETICION)
+
+
+def test_modelo_de_respaldo_si_el_principal_esta_saturado(monkeypatch):
+    from google.genai import errors as genai_errors
+    from informes_ia import ai_report
+    monkeypatch.setenv("GEMINI_MODEL_RESPALDO", "respaldo-1, principal ,respaldo-2")
+    usados = []
+
+    def generar(model, contents, config):
+        usados.append(model)
+        if model != "respaldo-2":
+            raise genai_errors.APIError(503, {"error": {"code": 503, "status": "UNAVAILABLE", "message": "high demand"}})
+        return SimpleNamespace(text="{}", model_version="respaldo-2-001")
+
+    cliente = SimpleNamespace(models=SimpleNamespace(generate_content=generar))
+    data = ai_report._llamar_gemini(cliente, ["x"], {"type": "object"}, "principal")
+    assert usados == ["principal", "respaldo-1", "respaldo-2"]
+    assert data["meta"]["modelo"] == "respaldo-2-001"
+
+    monkeypatch.setenv("GEMINI_MODEL_RESPALDO", "")
+    usados.clear()
+    with pytest.raises(ai_report.ErrorAPIGemini, match="principal"):
+        ai_report._llamar_gemini(cliente, ["x"], {"type": "object"}, "principal")
+    assert usados == ["principal"]

@@ -20,6 +20,7 @@ traduce quien llama a su política de reintentos.
 from __future__ import annotations
 
 import json
+import os
 import re
 from dataclasses import dataclass
 from datetime import datetime
@@ -235,6 +236,13 @@ def generar_json_con_ia(
 
 
 TIMEOUT_GEMINI_S = 300
+CODIGOS_SATURACION = (429, 500, 503)
+
+
+def modelos_respaldo(principal: str) -> list[str]:
+    """GEMINI_MODEL_RESPALDO del .env ("gemini-3.7-flash,gemini-2.5-flash"), sin repetir el principal."""
+    crudo = os.getenv("GEMINI_MODEL_RESPALDO", "")
+    return [m.strip() for m in crudo.split(",") if m.strip() and m.strip() != principal]
 
 
 def _llamar_gemini(
@@ -250,15 +258,24 @@ def _llamar_gemini(
         http_options=types.HttpOptions(timeout=TIMEOUT_GEMINI_S * 1000),
     )
 
-    try:
-        res = client.models.generate_content(model=model_name, contents=contenido, config=config)
-    except genai_errors.APIError as e:
-        raise ErrorAPIGemini(
-            f"Gemini respondió {e.code} {e.status}: {e.message}",
-            retry_delay_s=extraer_retry_delay(e), codigo=e.code,
-        ) from e
-    except Exception as e:  # red, timeout, DNS: también reintentable
-        raise ErrorAPIGemini(f"Error de comunicación con Gemini: {e}") from e
+    # Si el modelo principal está saturado (503/500/429), se prueba en el momento con los de
+    # respaldo (GEMINI_MODEL_RESPALDO, separados por coma). Sin respaldo: como antes.
+    modelos = [model_name] + modelos_respaldo(model_name)
+    for i, modelo in enumerate(modelos):
+        try:
+            res = client.models.generate_content(model=modelo, contents=contenido, config=config)
+            model_name = modelo
+            break
+        except genai_errors.APIError as e:
+            if e.code in CODIGOS_SATURACION and i < len(modelos) - 1:
+                log.warning("Gemini %s respondió %s: se prueba con %s", modelo, e.code, modelos[i + 1])
+                continue
+            raise ErrorAPIGemini(
+                f"Gemini ({modelo}) respondió {e.code} {e.status}: {e.message}",
+                retry_delay_s=extraer_retry_delay(e), codigo=e.code,
+            ) from e
+        except Exception as e:  # red, timeout, DNS: también reintentable
+            raise ErrorAPIGemini(f"Error de comunicación con Gemini: {e}") from e
 
     texto = res.text or ""
     try:
