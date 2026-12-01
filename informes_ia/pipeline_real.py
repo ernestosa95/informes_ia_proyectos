@@ -62,6 +62,10 @@ class ContextoReporte:
     peticion: dict[str, Any] | None = None
 
 
+# Tope de casos de un sitio: más es casi seguro un proyecto compartido mal configurado.
+MAX_CASOS_SITIO = 600
+
+
 def es_uso_soporte(peticion: dict[str, Any]) -> bool:
     return peticion.get("formato") == "uso_soporte"
 
@@ -180,6 +184,14 @@ class PipelineReal:
         fin = a_datetime(peticion["fecha_fin"]).replace(tzinfo=None)
         fin = fin.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
 
+        # Un proyecto compartido (CSAC_REPORTES, CSAC_MONITOR) trae los casos de todos los
+        # hospitales: el mismo gid en dos sitios o demasiados casos en uno es un error de
+        # configuración, no datos (01/12: Chubut con CSAC_REPORTES en los tres sitios, 1922 c/u).
+        gids = [(s.get("csac_project_id") or "").strip() for s in sitios]
+        repetidos = sorted({g for g in gids if g and gids.count(g) > 1})
+        if repetidos:
+            raise SinDatos(f"el proyecto de Asana {', '.join(repetidos)} está cargado en más de un sitio: "
+                           "cada sitio necesita su propio proyecto (el del hospital o su '/ CSAC')")
         casos_por_sitio: dict[str, list[dict[str, Any]] | None] = {}
         for s in sitios:
             gid = (s.get("csac_project_id") or "").strip()
@@ -192,6 +204,10 @@ class PipelineReal:
                     zona_horaria=self.settings.zona_horaria, anonimizar_texto=self.settings.anonimizar_asana)
             except casos_csac.ErrorAsana as e:
                 raise FalloRed(f"Asana ({s.get('nombre') or s['hospital_id']}): {e}") from e
+            if len(crudos) > MAX_CASOS_SITIO:
+                raise SinDatos(f"{s.get('nombre') or s['hospital_id']}: el proyecto de Asana {gid} tiene "
+                               f"{len(crudos)} casos en el período; parece un proyecto compartido (ej. "
+                               "CSAC_REPORTES). Cargar el proyecto del hospital o su '/ CSAC'")
             casos_por_sitio[s["hospital_id"]] = [uso_soporte.normalizar_caso(c, s["hospital_id"]) for c in crudos]
 
         resumen = uso_soporte.generar_resumen(self.fuente, sitios, inicio, fin, casos_por_sitio)

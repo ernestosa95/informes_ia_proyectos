@@ -217,3 +217,14 @@ def test_llamada_a_gemini_con_tope_de_tiempo():
             vistos.append(config), SimpleNamespace(text="{}", model_version="m"))[1])
     ai_report._llamar_gemini(Cliente(), ["x"], {"type": "object"}, "m")
     assert vistos[0].http_options.timeout == ai_report.TIMEOUT_GEMINI_S * 1000
+
+
+def test_proyecto_compartido_se_rechaza(monkeypatch):
+    from informes_ia import pipeline_real
+    pipe, _ = _pipeline(monkeypatch)
+    repetido = {**PETICION, "sitios": [{**SITIOS[0]}, {**SITIOS[1], "csac_project_id": "111"}]}
+    with pytest.raises(pipeline_real.SinDatos, match="más de un sitio"):
+        pipe.preparar_contexto(repetido)
+    monkeypatch.setattr(pipeline_real, "MAX_CASOS_SITIO", 2)
+    with pytest.raises(pipeline_real.SinDatos, match="proyecto compartido"):
+        pipe.preparar_contexto(PETICION)
